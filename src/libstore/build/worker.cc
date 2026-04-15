@@ -14,6 +14,10 @@
 #include "nix/util/signals.hh"
 #include "nix/store/globals.hh"
 
+#include <algorithm>
+#include <random>
+#include <vector>
+
 namespace nix {
 
 Worker::Worker(Store & store, Store & evalStore)
@@ -315,6 +319,12 @@ void Worker::run(const Goals & _topGoals)
 
     debug("entered goal loop");
 
+    /* RNG used to shuffle ready goals before dispatch, decorrelating
+       concurrent builds (e.g. so multiple versions of the same package
+       don't all run at once). Seeded once per run() so the schedule is
+       deterministic for a given seed. */
+    std::mt19937 jobsOrderingRng(settings.jobsOrderingSeed);
+
     while (1) {
 
         checkInterrupt();
@@ -323,8 +333,9 @@ void Worker::run(const Goals & _topGoals)
         if (auto localStore = dynamic_cast<LocalStore *>(&store))
             localStore->autoGC(false);
 
-        /* Call every wake goal (in the ordering established by
-           CompareGoalPtrs). */
+        /* Call every wake goal. The Goals set dedups by CompareGoalPtrs;
+           we then shuffle into a vector to decorrelate jobs across the
+           dispatch order. */
         while (!awake.empty() && !topGoals.empty()) {
             Goals awake2;
             for (auto & i : awake) {
@@ -334,7 +345,12 @@ void Worker::run(const Goals & _topGoals)
             }
             awake.clear();
 
-            for (auto & goal : awake2) {
+            std::vector<GoalPtr> shuffled(awake2.begin(), awake2.end());
+            if (settings.jobsOrderingSeed != 0) {
+                std::shuffle(shuffled.begin(), shuffled.end(), jobsOrderingRng);
+            }
+
+            for (auto & goal : shuffled) {
                 checkInterrupt();
 
                 std::chrono::time_point<std::chrono::steady_clock> startTime;

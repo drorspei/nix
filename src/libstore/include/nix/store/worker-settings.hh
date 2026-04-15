@@ -81,6 +81,23 @@ public:
         )",
         {"substitution-max-jobs"}};
 
+    Setting<unsigned int> jobsOrderingSeed{
+        this,
+        1729,
+        "jobs-ordering-seed",
+        R"(
+          Seed used to randomize the order in which ready-to-run goals are
+          dispatched in each iteration of the build scheduler.
+
+          Default value is 1729. Special value 0 means to sort like before.
+
+          Shuffling decorrelates concurrent jobs so that, for example, multiple
+          versions of the same package are less likely to build at the same
+          time and contend for the same resources. The schedule is
+          deterministic for a given seed to aid debugging and reproducibility;
+          change the seed to vary the order.
+        )"};
+
     Setting<time_t> maxSilentTime{
         this,
         0,
